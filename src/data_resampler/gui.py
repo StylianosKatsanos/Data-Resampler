@@ -11,7 +11,6 @@ Launch with `python -m data_resampler` (or `data-resampler` once installed).
 import sys
 from pathlib import Path
 
-import pandas as pd
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
@@ -27,12 +26,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core import DATE_FORMATS, DEFAULT_AGGREGATION, detect_delimiter, resample_csv
+from .core import (
+    AGGREGATION_METHODS,
+    DATE_FORMATS,
+    DEFAULT_AGGREGATION,
+    ReadSettings,
+    ResampleSettings,
+    read_header,
+    resample_csv,
+)
+
+# Defaults come from the settings classes so the GUI and core cannot drift apart.
+READ_DEFAULTS = ReadSettings()
+RESAMPLE_DEFAULTS = ResampleSettings()
 
 
 INTERVALS = ["1min", "5min", "10min", "15min", "30min", "1h", "1D"]
 PER_COLUMN = "per column (default rules)"
-AGGREGATIONS = [PER_COLUMN, "mean", "sum", "min", "max", "median", "first", "last"]
+AGGREGATIONS = [PER_COLUMN, *AGGREGATION_METHODS]
 # Label shown in the dropdown -> convention passed to resample_csv
 CONVENTIONS = {"End of interval": "end", "Start of interval": "start"}
 CONVENTION_TOOLTIP = (
@@ -68,19 +79,19 @@ class ResamplerWindow(QWidget):
         self.interval_combo = QComboBox()
         self.interval_combo.setEditable(True)  # allow custom values, e.g. "2h"
         self.interval_combo.addItems(INTERVALS)
-        self.interval_combo.setCurrentText("15min")
+        self.interval_combo.setCurrentText(RESAMPLE_DEFAULTS.interval)
         self.interval_combo.currentTextChanged.connect(self._update_output_name)
 
         self.convention_combo = QComboBox()
         self.convention_combo.addItems(CONVENTIONS)
         self.convention_combo.setToolTip(CONVENTION_TOOLTIP)
-        
+
         self.aggregation_combo = QComboBox()
         self.aggregation_combo.addItems(AGGREGATIONS)
 
         self.timestamp_combo = QComboBox()
         self.timestamp_combo.setEditable(True)  # filled from the file header
-        self.timestamp_combo.setCurrentText("Timestamp")
+        self.timestamp_combo.setCurrentText(READ_DEFAULTS.timestamp_column)
 
         # Labels are example timestamps; the format code is shown as a tooltip.
         self.date_format_combo = QComboBox()
@@ -89,6 +100,8 @@ class ResamplerWindow(QWidget):
             self.date_format_combo.setItemData(
                 self.date_format_combo.count() - 1, fmt, Qt.ItemDataRole.ToolTipRole
             )
+            if fmt == READ_DEFAULTS.date_format:
+                self.date_format_combo.setCurrentText(label)
 
         # --- Output file name (saved next to the input file) ---
         self.output_edit = QLineEdit()
@@ -131,18 +144,15 @@ class ResamplerWindow(QWidget):
         path = Path(self.input_edit.text())
         if not path.is_file():
             return
-        delimiter = DELIMITERS[self.delimiter_combo.currentText()]
+        chosen = DELIMITERS[self.delimiter_combo.currentText()]
         try:
-            if delimiter is None:
-                delimiter = detect_delimiter(path)
-                self._log(f"Detected delimiter: {delimiter!r}")
-            columns = [
-                column for column in pd.read_csv(path, sep=delimiter, nrows=0).columns
-                if not column.startswith("Unnamed:")  # from trailing delimiters
-            ]
+            columns, delimiter = read_header(path, chosen)
         except Exception as exc:  # noqa: BLE001 - show any read problem to the user
             self._log(f"Could not read header: {exc}")
             return
+
+        if chosen is None:
+            self._log(f"Detected delimiter: {delimiter!r}")
 
         current = self.timestamp_combo.currentText()
         self.timestamp_combo.clear()
@@ -157,10 +167,36 @@ class ResamplerWindow(QWidget):
         if path.suffix:
             self.output_edit.setText(f"{path.stem}_{self.interval_combo.currentText()}.csv")
 
+    def _collect_settings(self) -> tuple[ReadSettings, ResampleSettings]:
+        """Turn the widget values into settings objects (validated on creation)."""
+        aggregation = self.aggregation_combo.currentText()
+        if aggregation == PER_COLUMN:
+            aggregation = DEFAULT_AGGREGATION
+
+        read = ReadSettings(
+            timestamp_column=self.timestamp_combo.currentText().strip(),
+            date_format=DATE_FORMATS[self.date_format_combo.currentText()],
+            delimiter=DELIMITERS[self.delimiter_combo.currentText()],
+        )
+        settings = ResampleSettings(
+            interval=self.interval_combo.currentText().strip(),
+            aggregation=aggregation,
+            convention=CONVENTIONS[self.convention_combo.currentText()],
+        )
+        return read, settings
+
     def _run(self) -> None:
         input_path = Path(self.input_edit.text())
         if not input_path.is_file():
             QMessageBox.warning(self, "No input file", "Please select a valid input CSV file.")
+            return
+
+        # Check the settings before touching any file.
+        try:
+            read, settings = self._collect_settings()
+        except ValueError as exc:
+            self._log(f"Invalid settings: {exc}")
+            QMessageBox.warning(self, "Invalid settings", str(exc))
             return
 
         output_name = self.output_edit.text().strip() or f"{input_path.stem}_resampled.csv"
@@ -173,22 +209,9 @@ class ResamplerWindow(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return
 
-        aggregation = self.aggregation_combo.currentText()
-        if aggregation == PER_COLUMN:
-            aggregation = DEFAULT_AGGREGATION
-
-        self._log(f"Resampling {input_path.name} to {self.interval_combo.currentText()}...")
+        self._log(f"Resampling {input_path.name} to {settings.interval}...")
         try:
-            df = resample_csv(
-                input_file=input_path,
-                output_file=output_path,
-                interval=self.interval_combo.currentText(),
-                timestamp_column=self.timestamp_combo.currentText(),
-                date_format=DATE_FORMATS[self.date_format_combo.currentText()],
-                aggregation=aggregation,
-                delimiter=DELIMITERS[self.delimiter_combo.currentText()],
-                convention=CONVENTIONS[self.convention_combo.currentText()],
-            )
+            df = resample_csv(input_path, output_path, read=read, settings=settings)
         except Exception as exc:  # noqa: BLE001 - show any error to the user
             self._log(f"Error: {exc}")
             QMessageBox.critical(self, "Resampling failed", str(exc))
