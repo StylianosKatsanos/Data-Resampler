@@ -34,6 +34,7 @@ from .core import (
     ResampleSettings,
     read_header,
     resample_csv,
+    peek_column,
 )
 
 # Defaults come from the settings classes so the GUI and core cannot drift apart.
@@ -160,6 +161,13 @@ class ResamplerWindow(QWidget):
         if current in columns:
             self.timestamp_combo.setCurrentText(current)
         self._log(f"Loaded columns: {', '.join(columns)}")
+
+        try:
+            samples = peek_column(path, self.timestamp_combo.currentText(), delimiter)
+            self._log(f"Timestamps start like: {', '.join(samples)}")
+        except Exception as exc:  # noqa: BLE001
+            self._log(f"Could not read sample timestamps: {exc}")
+
         self._update_output_name()
 
     def _update_output_name(self) -> None:

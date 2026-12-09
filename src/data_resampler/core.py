@@ -195,6 +195,11 @@ def read_header(
     columns = pd.read_csv(input_file, sep=delimiter, nrows=0).columns
     return [c for c in columns if not str(c).startswith("Unnamed:")], delimiter
 
+def peek_column(input_file, column, delimiter, n=3) -> list[str]:
+    """Return the first n raw values of a column, as text (no parsing)."""
+    df = pd.read_csv(input_file, sep=delimiter, usecols=[column],
+                     nrows=n, dtype=str, index_col=False)
+    return df[column].tolist()
 
 def load_csv(
     input_file: str | Path, read: ReadSettings = ReadSettings()
