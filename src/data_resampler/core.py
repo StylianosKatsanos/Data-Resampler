@@ -192,14 +192,11 @@ def read_header(
     """
     if delimiter is None:
         delimiter = detect_delimiter(input_file)
-    columns = pd.read_csv(input_file, sep=delimiter, nrows=0).columns
-    return [c for c in columns if not str(c).startswith("Unnamed:")], delimiter
-
-def peek_column(input_file, column, delimiter, n=3) -> list[str]:
-    """Return the first n raw values of a column, as text (no parsing)."""
-    df = pd.read_csv(input_file, sep=delimiter, usecols=[column],
-                     nrows=n, dtype=str, index_col=False)
-    return df[column].tolist()
+    peek = pd.read_csv(input_file, sep=delimiter, nrows=1, dtype=str, index_col=False)
+    columns = peek.columns
+    if len(peek) < 1:
+        raise ValueError("Empty CSV file with only Header.")
+    return [c for c in columns if not str(c).startswith("Unnamed:")], delimiter, peek.loc[0]
 
 def load_csv(
     input_file: str | Path, read: ReadSettings = ReadSettings()

@@ -34,7 +34,6 @@ from .core import (
     ResampleSettings,
     read_header,
     resample_csv,
-    peek_column,
 )
 
 # Defaults come from the settings classes so the GUI and core cannot drift apart.
@@ -147,7 +146,7 @@ class ResamplerWindow(QWidget):
             return
         chosen = DELIMITERS[self.delimiter_combo.currentText()]
         try:
-            columns, delimiter = read_header(path, chosen)
+            columns, delimiter, peek = read_header(path, chosen)
         except Exception as exc:  # noqa: BLE001 - show any read problem to the user
             self._log(f"Could not read header: {exc}")
             return
@@ -161,12 +160,7 @@ class ResamplerWindow(QWidget):
         if current in columns:
             self.timestamp_combo.setCurrentText(current)
         self._log(f"Loaded columns: {', '.join(columns)}")
-
-        try:
-            samples = peek_column(path, self.timestamp_combo.currentText(), delimiter)
-            self._log(f"Timestamps start like: {', '.join(samples)}")
-        except Exception as exc:  # noqa: BLE001
-            self._log(f"Could not read sample timestamps: {exc}")
+        self._log(f"Peek : {peek}")
 
         self._update_output_name()
 
