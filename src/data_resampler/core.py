@@ -184,18 +184,18 @@ def detect_delimiter(input_file: str | Path) -> str:
 
 def read_header(
     input_file: str | Path, delimiter: str | None = None
-) -> tuple[list[str], str]:
+) -> tuple[list[str], str, pd.Series]:
     """
-    Return the column names of a CSV file and the delimiter used to read
-    them (detected if `delimiter` is None). Empty "Unnamed: N" columns
-    caused by trailing delimiters are left out.
+    Return the column names of a CSV file, the delimiter used to read
+    them (detected if `delimiter` is None) and the first data row as raw
+    text. Raises ValueError if the file has no data rows.
     """
     if delimiter is None:
         delimiter = detect_delimiter(input_file)
     peek = pd.read_csv(input_file, sep=delimiter, nrows=1, dtype=str, index_col=False)
     columns = peek.columns
     if len(peek) < 1:
-        raise ValueError("Empty CSV file with only Header.")
+        raise ValueError("The file has a header but no data rows.")
     return [c for c in columns if not str(c).startswith("Unnamed:")], delimiter, peek.loc[0]
 
 def load_csv(

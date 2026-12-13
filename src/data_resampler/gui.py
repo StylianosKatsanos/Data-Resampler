@@ -160,7 +160,9 @@ class ResamplerWindow(QWidget):
         if current in columns:
             self.timestamp_combo.setCurrentText(current)
         self._log(f"Loaded columns: {', '.join(columns)}")
-        self._log(f"Peek : {peek}")
+
+        column_name = self.timestamp_combo.currentText()
+        self._log(f"First timestamp: {peek.get(column_name, f'(no column {column_name!r})')}")
 
         self._update_output_name()
 
